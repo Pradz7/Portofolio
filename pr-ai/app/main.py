@@ -12,10 +12,10 @@ from . import guard, llm
 from .rag import Index
 
 ANSWER_THRESHOLD = float(os.getenv("ANSWER_THRESHOLD", "0.44"))
-ALLOWED_ORIGINS = [o for o in os.getenv("ALLOWED_ORIGINS", "http://localhost:5173,http://127.0.0.1:4173").split(",") if o]
+ALLOWED_ORIGINS = [o for o in os.getenv("ALLOWED_ORIGINS", "http://localhost:5173,http://127.0.0.1:4173,https://pradnya-portofolio.vercel.app").split(",") if o]
 CLOSE_RATIO = float(os.getenv("CLOSE_RATIO", "0.9"))
 MAX_CONTEXT_CHUNKS = 2
-TRUST_PROXY = os.getenv("TRUST_PROXY", "0") == "1"
+TRUST_PROXY = os.getenv("TRUST_PROXY", "1" if os.getenv("SPACE_ID") else "0") == "1"
 
 state: dict = {}
 
@@ -60,6 +60,31 @@ def health():
     return {"ok": True, "llm": llm.llm_configured(), "chunks": len(state["index"].chunks)}
 
 
+def resolve(question: str):
+    results = state["index"].search(question, k=3)
+    if results[0][0] < ANSWER_THRESHOLD:
+        return None, []
+    top_score = results[0][0]
+    chunks = [chunk for score, chunk in results if score >= top_score * CLOSE_RATIO][:MAX_CONTEXT_CHUNKS]
+    return chunks, [{"source": c.source, "heading": c.heading} for c in chunks]
+
+
+def answer_pieces(question: str, chunks) -> Iterator[str]:
+    streamed = False
+    if llm.llm_configured():
+        try:
+            for piece in llm.stream_llm(question, chunks):
+                streamed = True
+                yield piece
+        except Exception:
+            if streamed:
+                return
+    if not streamed:
+        text = llm.extractive_answer(state["index"], question, chunks)
+        for i in range(0, len(text), 24):
+            yield text[i : i + 24]
+
+
 @app.post("/chat")
 def chat(body: ChatRequest, request: Request):
     question = guard.clean_question(body.question)
@@ -71,29 +96,13 @@ def chat(body: ChatRequest, request: Request):
     if not state["limiter"].allow(client_key(request)):
         return refuse("rate_limited", language, 429)
 
-    results = state["index"].search(question, k=3)
-    if results[0][0] < ANSWER_THRESHOLD:
+    chunks, sources = resolve(question)
+    if chunks is None:
         return refuse("off_topic", language)
 
-    top_score = results[0][0]
-    chunks = [chunk for score, chunk in results if score >= top_score * CLOSE_RATIO][:MAX_CONTEXT_CHUNKS]
-    sources = [{"source": c.source, "heading": c.heading} for c in chunks]
-
     def body() -> Iterator[str]:
-        streamed = False
-        if llm.llm_configured():
-            try:
-                for piece in llm.stream_llm(question, chunks):
-                    streamed = True
-                    yield sse({"t": piece})
-            except Exception:
-                if streamed:
-                    yield sse({"done": True, "refused": False, "sources": sources})
-                    return
-        if not streamed:
-            text = llm.extractive_answer(state["index"], question, chunks)
-            for i in range(0, len(text), 24):
-                yield sse({"t": text[i : i + 24]})
+        for piece in answer_pieces(question, chunks):
+            yield sse({"t": piece})
         yield sse({"done": True, "refused": False, "sources": sources})
 
     return StreamingResponse(body(), media_type="text/event-stream")

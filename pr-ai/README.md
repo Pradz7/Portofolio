@@ -28,3 +28,13 @@ Guards: 300 character limit, control characters stripped, per-client rate limit,
 - Second set: top-1 100%, answered when answerable 89%, refused when off-topic 100%.
 
 Caveat: both sets are small and written by the author. Retrieval was tuned on the first set. The second set started as a held-out check (top-1 89% before one fix), but I used one of its misses to add a knowledge chunk, so it is no longer fully held out. Treat these numbers as a regression test, not a benchmark.
+
+## Deploy (Hugging Face Spaces, Gradio SDK)
+
+Docker Spaces are paid-only for free accounts, so Pr.AI ships as a Gradio Space: `space_app.py` mounts a Gradio chat UI on the same FastAPI app, so `/chat` and `/health` keep working.
+
+    ./deploy/make_space_bundle.sh /path/to/empty/dir
+
+The script copies the app, knowledge, `space_app.py`, a runtime `requirements.txt` and a Space `README.md` (front matter `sdk: gradio`) into that folder. Push the folder to a new Gradio Space. The API only allows requests from the portfolio origin (`ALLOWED_ORIGINS`). Set `LLM_URL`, `LLM_MODEL` and `LLM_API_KEY` as Space secrets only if you host an OpenAI-compatible model; without them Pr.AI answers directly from the knowledge base.
+
+Memory: about 640 to 680 MB at idle, so it needs more than a 512 MB free tier.

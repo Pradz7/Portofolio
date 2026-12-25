@@ -1,7 +1,7 @@
 # Recruiter questions
 
 ## Start date, relocation, remote work and salary
-For details such as when Pradnya can start, whether Pradnya can relocate or work remotely, and salary expectations, please email Pradnya directly through the contact form at the bottom of this page. Pradnya will reply personally.
+For details such as when Pradnya can start, whether Pradnya is open to relocation (relocating, moving cities or countries) or remote work, and salary expectations, please email Pradnya directly through the contact form at the bottom of this page. Pradnya will reply personally.
 Q: When can you start?
 Q: What is your availability and notice period?
 Q: Are you open to relocating?

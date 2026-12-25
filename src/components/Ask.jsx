@@ -11,8 +11,44 @@ const QUESTIONS = [
   },
 ];
 
-const FALLBACK =
-  "This is a preview, so I can only answer the sample questions above for now. Try one of them.";
+const API = import.meta.env.VITE_PRAI_URL || "https://pradd-pr-ai.hf.space/chat";
+const REPO = "https://github.com/Pradz7/Portofolio/tree/main/pr-ai";
+
+const OFFLINE =
+  "Pr.AI is not reachable right now. Try one of the sample questions above, or use the contact form at the bottom of this page.";
+
+async function streamAnswer(question, onText, signal) {
+  const res = await fetch(API, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ question }),
+    signal,
+  });
+  if (!res.body) throw new Error("no stream");
+  const reader = res.body.getReader();
+  const decoder = new TextDecoder();
+  let buffer = "";
+  let text = "";
+  let sources = [];
+  for (;;) {
+    const { value, done } = await reader.read();
+    if (done) break;
+    buffer += decoder.decode(value, { stream: true });
+    const events = buffer.split("\n\n");
+    buffer = events.pop();
+    for (const event of events) {
+      if (!event.startsWith("data: ")) continue;
+      const data = JSON.parse(event.slice(6));
+      if (data.t) {
+        text += data.t;
+        onText(text);
+      }
+      if (data.done) sources = data.sources || [];
+    }
+  }
+  if (!text) throw new Error("empty answer");
+  return { text, sources };
+}
 
 export default function Ask() {
   const [messages, setMessages] = useState([]);
@@ -20,7 +56,6 @@ export default function Ask() {
   const [value, setValue] = useState("");
   const logRef = useRef(null);
   const inputRef = useRef(null);
-  const timer = useRef(null);
 
   useEffect(() => {
     const el = logRef.current;
@@ -35,37 +70,30 @@ export default function Ask() {
       }
     };
     document.addEventListener("keydown", onKey);
-    return () => {
-      document.removeEventListener("keydown", onKey);
-      clearInterval(timer.current);
-    };
+    return () => document.removeEventListener("keydown", onKey);
   }, []);
 
-  const ask = (question, answer) => {
+  const ask = async (question, sample) => {
     if (busy) return;
     setBusy(true);
-    const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-    const text = answer ?? FALLBACK;
-    if (reduce) {
-      setMessages((m) => [...m, { r: "u", t: question }, { r: "a", t: text }]);
-      setBusy(false);
-      return;
-    }
     setMessages((m) => [...m, { r: "u", t: question }, { r: "a", t: "", typing: true }]);
-    let n = 0;
-    timer.current = setInterval(() => {
-      n += 2;
-      const done = n >= text.length;
+    const update = (patch) =>
       setMessages((m) => {
         const next = m.slice();
-        next[next.length - 1] = { r: "a", t: text.slice(0, n), typing: !done };
+        next[next.length - 1] = { ...next[next.length - 1], ...patch };
         return next;
       });
-      if (done) {
-        clearInterval(timer.current);
-        setBusy(false);
-      }
-    }, 22);
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 75000);
+    try {
+      const { text, sources } = await streamAnswer(question, (t) => update({ t }), controller.signal);
+      update({ t: text, typing: false, src: sources.map((x) => x.heading).join(" · ") });
+    } catch {
+      update({ t: sample ?? OFFLINE, typing: false, src: "" });
+    } finally {
+      clearTimeout(timeout);
+      setBusy(false);
+    }
   };
 
   const submit = (e) => {
@@ -86,7 +114,7 @@ export default function Ask() {
       <div className="p">
         <h2>
           <span>~/pr.ai</span>
-          <span>sample answers</span>
+          <span>RAG · Python · FastAPI</span>
         </h2>
         <div className="chat">
           <div className="chips">
@@ -101,6 +129,7 @@ export default function Ask() {
               {messages.map((m, i) => (
                 <div key={i} className={"msg " + m.r + (m.typing ? " t" : "")}>
                   {m.t}
+                  {m.src ? <span className="srcs">Sources: {m.src}</span> : null}
                 </div>
               ))}
             </div>
@@ -111,6 +140,7 @@ export default function Ask() {
                 onChange={(e) => setValue(e.target.value)}
                 autoComplete="off"
                 placeholder="Ask anything about Pradnya..."
+                maxLength={300}
                 aria-label="Ask a question"
               />
               <button type="submit" aria-label="Send">
@@ -118,6 +148,12 @@ export default function Ask() {
               </button>
             </form>
           </div>
+          <p className="built">
+            Built with Python, FastAPI and retrieval-augmented generation.{" "}
+            <a href={REPO} target="_blank" rel="noreferrer">
+              View source
+            </a>
+          </p>
         </div>
       </div>
     </section>
