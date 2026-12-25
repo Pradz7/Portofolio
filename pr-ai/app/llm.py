@@ -51,12 +51,14 @@ def stream_llm(question: str, chunks: list[Chunk]) -> Iterator[str]:
         "messages": build_messages(question, chunks),
         "stream": True,
         "temperature": 0.2,
-        "max_tokens": 220,
+        "max_completion_tokens": int(os.getenv("LLM_MAX_TOKENS", "500")),
     }
+    if os.getenv("LLM_REASONING_EFFORT"):
+        payload["reasoning_effort"] = os.environ["LLM_REASONING_EFFORT"]
     headers = {}
     if os.getenv("LLM_API_KEY"):
         headers["Authorization"] = "Bearer " + os.environ["LLM_API_KEY"]
-    with httpx.stream("POST", url, json=payload, headers=headers, timeout=60) as response:
+    with httpx.stream("POST", url, json=payload, headers=headers, timeout=45) as response:
         response.raise_for_status()
         for line in response.iter_lines():
             if not line.startswith("data:"):
@@ -64,6 +66,7 @@ def stream_llm(question: str, chunks: list[Chunk]) -> Iterator[str]:
             data = line[5:].strip()
             if data == "[DONE]":
                 return
-            delta = json.loads(data)["choices"][0].get("delta", {}).get("content")
+            choices = json.loads(data).get("choices") or []
+            delta = (choices[0].get("delta") or {}).get("content") if choices else None
             if delta:
                 yield delta

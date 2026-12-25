@@ -38,3 +38,14 @@ Docker Spaces are paid-only for free accounts, so Pr.AI ships as a Gradio Space:
 The script copies the app, knowledge, `space_app.py`, a runtime `requirements.txt` and a Space `README.md` (front matter `sdk: gradio`) into that folder. Push the folder to a new Gradio Space. The API only allows requests from the portfolio origin (`ALLOWED_ORIGINS`). Set `LLM_URL`, `LLM_MODEL` and `LLM_API_KEY` as Space secrets only if you host an OpenAI-compatible model; without them Pr.AI answers directly from the knowledge base.
 
 Memory: about 640 to 680 MB at idle, so it needs more than a 512 MB free tier.
+
+## Optional: let an LLM phrase the answer
+
+By default Pr.AI answers with the matching knowledge text. To let a language model phrase the reply from the retrieved chunks only, set these as Space secrets (never in the repo or in browser code):
+
+- `LLM_URL`: base URL of an OpenAI-compatible API, for example `https://api.groq.com/openai/v1`
+- `LLM_MODEL`: model ID, for example `openai/gpt-oss-120b`
+- `LLM_API_KEY`: the provider key
+- `LLM_MAX_TOKENS` (optional, default 500) and `LLM_REASONING_EFFORT` (optional, for reasoning models)
+
+If the provider fails, is over quota, or returns nothing, the API falls back to the knowledge text. Questions are sent to the provider, so check its data terms first. Remove `LLM_URL` to turn it off.
