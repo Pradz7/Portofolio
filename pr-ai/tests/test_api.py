@@ -113,3 +113,75 @@ def test_indonesian_question_gets_indonesian_answer(client):
     response = client.post("/chat", json={"question": "Apakah Pradnya bersedia relokasi?"})
     text = full_text(response)
     assert "formulir kontak" in text and "Pradnya" in text
+
+
+class _FakeResponse:
+    def __init__(self, lines):
+        self.lines = lines
+
+    def raise_for_status(self):
+        pass
+
+    def iter_lines(self):
+        return iter(self.lines)
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *args):
+        return False
+
+
+def test_llm_stream_is_parsed_and_sent_with_bearer_key(monkeypatch):
+    from app import llm
+    from app.rag import Chunk
+
+    seen = {}
+
+    def fake_stream(method, url, json=None, headers=None, timeout=None):
+        seen.update(url=url, headers=headers, body=json)
+        lines = [
+            'data: {"choices":[{"delta":{"role":"assistant"}}]}',
+            'data: {"choices":[{"delta":{"reasoning":"hmm"}}]}',
+            'data: {"choices":[{"delta":{"content":"Pradnya "}}]}',
+            "",
+            'data: {"choices":[{"delta":{"content":"memakai Kotlin."}}]}',
+            'data: {"choices":[],"usage":{"total_tokens":10}}',
+            "data: [DONE]",
+        ]
+        return _FakeResponse(lines)
+
+    monkeypatch.setenv("LLM_URL", "https://llm.example/openai/v1/")
+    monkeypatch.setenv("LLM_MODEL", "some-model")
+    monkeypatch.setenv("LLM_API_KEY", "test-key")
+    monkeypatch.setattr(llm.httpx, "stream", fake_stream)
+    chunk = Chunk("x", "stack", "Mobile", "Kotlin.", (), "en")
+    text = "".join(llm.stream_llm("Kotlin?", [chunk]))
+    assert text == "Pradnya memakai Kotlin."
+    assert seen["url"] == "https://llm.example/openai/v1/chat/completions"
+    assert seen["headers"]["Authorization"] == "Bearer test-key"
+    assert seen["body"]["model"] == "some-model" and seen["body"]["stream"] is True
+    assert seen["body"]["messages"][0]["role"] == "system"
+    assert "Kotlin." in seen["body"]["messages"][1]["content"]
+
+
+def test_llm_failure_falls_back_to_template(client, monkeypatch):
+    from app import llm
+
+    def boom(*args, **kwargs):
+        raise RuntimeError("quota")
+
+    monkeypatch.setenv("LLM_URL", "https://llm.example/v1")
+    monkeypatch.setattr(llm.httpx, "stream", boom)
+    response = client.post("/chat", json={"question": "Do you have experience with Kotlin?"})
+    assert "Kotlin" in full_text(response)
+    assert events(response)[-1]["done"]
+
+
+def test_llm_empty_output_falls_back_to_template(client, monkeypatch):
+    from app import llm
+
+    monkeypatch.setenv("LLM_URL", "https://llm.example/v1")
+    monkeypatch.setattr(llm.httpx, "stream", lambda *a, **k: _FakeResponse(["data: [DONE]"]))
+    response = client.post("/chat", json={"question": "Do you have experience with Kotlin?"})
+    assert "Kotlin" in full_text(response)
