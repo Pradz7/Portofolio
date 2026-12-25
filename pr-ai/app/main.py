@@ -61,7 +61,7 @@ def health():
 
 
 def resolve(question: str):
-    results = state["index"].search(question, k=3)
+    results = state["index"].search(question, k=3, lang=guard.detect_language(question))
     if results[0][0] < ANSWER_THRESHOLD:
         return None, []
     top_score = results[0][0]

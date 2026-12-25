@@ -94,3 +94,22 @@ def test_knowledge_speaks_about_pradnya_in_third_person():
         for line in path.read_text(encoding="utf-8").splitlines():
             if not line.startswith("Q:"):
                 assert not pattern.search(line), f"{path.name}: {line[:80]}"
+
+
+def test_indonesian_knowledge_speaks_about_pradnya_in_third_person():
+    import re
+    from app.rag import KNOWLEDGE_DIR
+
+    pattern = re.compile(r"\b(saya|aku|kami|kita|kamu|anda|dia|ia|beliau|dirimu)\b", re.IGNORECASE)
+    files = list((KNOWLEDGE_DIR / "id").glob("*.md"))
+    assert len(files) == len(list(KNOWLEDGE_DIR.glob("*.md")))
+    for path in files:
+        for line in path.read_text(encoding="utf-8").splitlines():
+            if not line.startswith("Q:"):
+                assert not pattern.search(line), f"{path.name}: {line[:80]}"
+
+
+def test_indonesian_question_gets_indonesian_answer(client):
+    response = client.post("/chat", json={"question": "Apakah Pradnya bersedia relokasi?"})
+    text = full_text(response)
+    assert "formulir kontak" in text and "Pradnya" in text
