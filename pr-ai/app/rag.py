@@ -25,6 +25,17 @@ TITLES = {
     "recruiter": "Recruiter questions: availability, salary, visa, goals, strengths",
 }
 
+TITLES_ID = {
+    "profile": "Profil",
+    "experience": "Pengalaman kerja dan magang",
+    "stack": "Teknologi, bahasa pemrograman dan skill",
+    "projects": "Proyek dan portofolio",
+    "education": "Pendidikan dan universitas",
+    "contact": "Kontak, perekrutan dan tautan sosial",
+    "about-pr-ai": "Tentang asisten Pr.AI",
+    "recruiter": "Pertanyaan recruiter: ketersediaan, gaji, visa, tujuan, kelebihan",
+}
+
 STOPWORDS = set(
     "a an the of to in on at for with and or is are was were be been do does did has have had he his him she her they their "
     "i you your we it its this that these those what which who whom how when where why can could would should will about "
@@ -54,7 +65,7 @@ GLOSSARY = {
 
 
 def to_third_person(text: str) -> str:
-    text = re.sub(r"\b(yourself|you)\b", "Pradnya", text, flags=re.I)
+    text = re.sub(r"\b(yourself|you|kamu|anda|dirimu|engkau)\b", "Pradnya", text, flags=re.I)
     return re.sub(r"\byour\b", "Pradnya's", text, flags=re.I)
 
 
@@ -75,13 +86,15 @@ class Chunk:
     heading: str
     text: str
     questions: tuple[str, ...] = ()
+    lang: str = "en"
 
     @property
     def embed_text(self) -> str:
-        return f"{TITLES.get(self.source, self.source)}. {self.heading}. {self.text}"
+        titles = TITLES_ID if self.lang == "id" else TITLES
+        return f"{titles.get(self.source, self.source)}. {self.heading}. {self.text}"
 
 
-def load_chunks(directory: Path = KNOWLEDGE_DIR) -> list[Chunk]:
+def load_chunks(directory: Path = KNOWLEDGE_DIR, lang: str = "en") -> list[Chunk]:
     chunks: list[Chunk] = []
     for path in sorted(directory.glob("*.md")):
         title = path.stem
@@ -92,7 +105,7 @@ def load_chunks(directory: Path = KNOWLEDGE_DIR) -> list[Chunk]:
             if heading and body:
                 text = " ".join(l.strip() for l in body if l.strip() and not l.startswith("Q:"))
                 questions = tuple(l[2:].strip() for l in body if l.startswith("Q:"))
-                chunks.append(Chunk(f"{path.stem}#{len(chunks)}", title, heading, text, questions))
+                chunks.append(Chunk(f"{lang}:{path.stem}#{len(chunks)}", title, heading, text, questions, lang))
 
         for line in path.read_text(encoding="utf-8").splitlines():
             if line.startswith("## "):
@@ -122,7 +135,7 @@ class Embedder:
 class Index:
     def __init__(self, embedder: Embedder | None = None, directory: Path = KNOWLEDGE_DIR):
         self.embedder = embedder or Embedder()
-        self.chunks = load_chunks(directory)
+        self.chunks = load_chunks(directory) + load_chunks(directory / "id", "id")
         if not self.chunks:
             raise ValueError(f"no knowledge found in {directory}")
         self.vectors = self._load_or_build()
@@ -172,7 +185,7 @@ class Index:
                     scores[i] += self.idf[t] * tf * (k1 + 1) / (tf + k1 * (1 - b + b * length / self.avgdl))
         return scores / ceiling
 
-    def search(self, query: str, k: int = 3) -> list[tuple[float, Chunk]]:
+    def search(self, query: str, k: int = 3, lang: str | None = None) -> list[tuple[float, Chunk]]:
         query = to_third_person(query)
         if not hasattr(self, "docs"):
             self._build_lexical()
@@ -185,6 +198,8 @@ class Index:
             np.maximum.at(question, self.q_owner, sims)
         w = WEIGHTS
         scores = w["question"] * question + w["dense"] * dense + w["lexical"] * self._lexical(query)
+        if lang:
+            scores = np.where(np.array([c.lang == lang for c in self.chunks]), scores, -1.0)
         order = np.argsort(-scores)[:k]
         return [(float(scores[i]), self.chunks[i]) for i in order]
 

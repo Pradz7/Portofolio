@@ -5,7 +5,7 @@ from collections import defaultdict, deque
 MAX_QUESTION_CHARS = 300
 
 _INDONESIAN_HINTS = re.compile(
-    r"\b(apa|siapa|bagaimana|kenapa|mengapa|dimana|di mana|kapan|bisa|apakah|yang|dan|dengan|untuk|kamu|anda|pernah|sedang|sekarang|kuliah|kerja|pengalaman|proyek|tentang|ceritakan)\b",
+    r"\b(apa|siapa|bagaimana|kenapa|mengapa|dimana|di mana|kapan|bisa|apakah|yang|dan|dengan|untuk|kamu|anda|pernah|sedang|sekarang|kuliah|kerja|pengalaman|proyek|tentang|ceritakan|bersedia|berapa|gaji|tinggal|lulus|jurusan|kampus|magang|punya|bahasa|mau|ingin|saya|aku|pindah|kota|sertifikat|lomba|hobi|dirimu|perkenalkan|rencana|kelebihan|kelemahan|bekerja|belajar|dikuasai|menguasai|teknologi|minat|tahun|lama)\b",
     re.IGNORECASE,
 )
 
